@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BlurSafe – hide private details in images and PDFs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#e8ecf0; --panel:#ffffff; --ink:#101820; --muted:#5a6772; --line:#cfd6dd;
+  --bar:#0d1217; --mark:#f2b600; --ok:#1f7a4d; --bad:#b3261e; --off:#8a96a1;
+  --radius:6px;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#10161c; --panel:#18212a; --ink:#eef2f5; --muted:#9aa8b4; --line:#2c3944; --bar:#000; --off:#6f7d89; }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Archivo",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.5}
+.wrap{max-width:1180px;margin:0 auto;padding:24px 18px 60px}
+header{padding:28px 0 20px}
+h1{margin:0;font-size:clamp(2rem,6vw,3.4rem);font-weight:800;letter-spacing:-.02em;line-height:1.05}
+h1 .redact{background:var(--bar);color:var(--bar);border-radius:3px;padding:0 .15em;margin-left:.1em;user-select:none}
+.lead{max-width:62ch;color:var(--muted);margin:14px 0 0;font-size:1.05rem}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-top:18px}
+h2{font-size:1.1rem;margin:0 0 12px;font-weight:600}
+.drop{border:2px dashed var(--line);border-radius:var(--radius);padding:34px 16px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
+.drop:hover,.drop.over{border-color:var(--ink);background:color-mix(in srgb,var(--mark) 12%,transparent)}
+.drop strong{display:block;font-size:1.15rem}
+.drop span{color:var(--muted);font-size:.95rem}
+.drop:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+.filelist{list-style:none;padding:0;margin:12px 0 0;display:flex;flex-wrap:wrap;gap:8px}
+.filelist li{background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:4px 6px 4px 12px;font-size:.9rem;display:flex;gap:6px;align-items:center}
+.filelist button{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:1.1rem;line-height:1;padding:2px 6px}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px 22px}
+.opts label{display:flex;gap:9px;align-items:flex-start;cursor:pointer}
+.opts input[type=checkbox]{margin-top:5px;accent-color:var(--ink)}
+.opts small{display:block;color:var(--muted)}
+.row{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:center;margin-top:16px}
+.row label{display:flex;gap:8px;align-items:center}
+select,textarea,input[type=text]{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);padding:7px 9px}
+textarea{width:100%;min-height:58px;margin-top:6px}
+button.primary,button.secondary{font:inherit;font-weight:600;border-radius:var(--radius);padding:11px 20px;cursor:pointer;border:2px solid var(--ink)}
+button.primary{background:var(--ink);color:var(--panel)}
+button.secondary{background:transparent;color:var(--ink)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.status{margin-top:14px;color:var(--muted);min-height:1.5em}
+progress{width:100%;height:8px;margin-top:8px;accent-color:var(--ink)}
+.notice{border-left:4px solid var(--mark);padding:8px 12px;background:color-mix(in srgb,var(--mark) 14%,transparent);margin-top:12px;font-size:.95rem}
+.results{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start}
+@media (max-width:860px){.results{grid-template-columns:1fr}}
+.stage{position:relative;border:1px solid var(--line);background:#fff;line-height:0;touch-action:none}
+.stage canvas{width:100%;height:auto;display:block}
+.overlay{position:absolute;inset:0;cursor:crosshair}
+.box{position:absolute;border:2px solid var(--mark);background:rgba(242,182,0,.12);cursor:move}
+.box.oval{border-radius:50%}
+.box.sel{border-style:solid;border-color:var(--ink);box-shadow:0 0 0 2px var(--mark);z-index:2}
+.handle{position:absolute;width:14px;height:14px;background:#fff;border:2px solid var(--ink);border-radius:2px;margin:-8px 0 0 -8px}
+.handle.nw{left:0;top:0;cursor:nwse-resize}.handle.n{left:50%;top:0;cursor:ns-resize}.handle.ne{left:100%;top:0;cursor:nesw-resize}
+.handle.e{left:100%;top:50%;cursor:ew-resize}.handle.se{left:100%;top:100%;cursor:nwse-resize}.handle.s{left:50%;top:100%;cursor:ns-resize}
+.handle.sw{left:0;top:100%;cursor:nesw-resize}.handle.w{left:0;top:50%;cursor:ew-resize}
+.box.off{border:2px dashed var(--off);background:transparent}
+.box.face{border-color:#7b3fe4}
+.box.face.off{border-color:var(--off)}
+.drawing{position:absolute;border:2px dotted var(--ink);background:rgba(0,0,0,.08);pointer-events:none}
+.hint{color:var(--muted);font-size:.92rem;margin:0 0 10px}
+.pages{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.pages button{font:inherit;font-size:.88rem;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:var(--radius);padding:5px 10px;cursor:pointer}
+.pages button[aria-current=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.side h3{margin:18px 0 8px;font-size:1rem}
+.side h3:first-child{margin-top:0}
+.side .row{margin-top:10px}
+.side label.block{display:block}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.88rem;color:var(--muted);margin:8px 0 0}
+.legend i{display:inline-block;width:12px;height:12px;border:2px solid var(--mark);vertical-align:-2px;margin-right:5px}
+.legend i.f{border-color:#7b3fe4}
+.legend i.o{border:2px dashed var(--off)}
+.downloads{display:flex;flex-direction:column;gap:8px}
+.downloads button{width:100%;text-align:left}
+.count{font-variant-numeric:tabular-nums}
+footer{margin-top:34px;color:var(--muted);font-size:.9rem}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Blur<span class="redact">private</span>details</h1>
+    <p class="lead">Upload a PDF, screenshot or photo of a document. BlurSafe finds names, faces, emails, phone numbers, ID numbers and addresses, hides them, and gives you the file back in the same format. Everything runs inside your browser, so your files are never uploaded anywhere.</p>
+  </header>
+
+  <section class="panel" id="uploadPanel">
+    <h2>1. Choose your files</h2>
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose files to upload">
+      <strong>Drop files here, or tap to choose</strong>
+      <span>PDF, PNG, JPG, WEBP – several files at once are fine</span>
+    </div>
+    <input type="file" id="fileInput" class="hidden" multiple accept="application/pdf,.pdf,image/*">
+    <ul class="filelist" id="fileList"></ul>
+  </section>
+
+  <section class="panel" id="optPanel">
+    <h2>2. Pick what to hide</h2>
+    <div class="opts">
+      <label><input type="checkbox" id="oFaces" checked><span>Faces and photos of people<small>Passport-style photos, selfies, group photos</small></span></label>
+      <label><input type="checkbox" id="oEmail" checked><span>Emails and @handles<small>name@example.com, UPI ids, @username</small></span></label>
+      <label><input type="checkbox" id="oPhone" checked><span>Phone numbers<small>Mobile and landline numbers</small></span></label>
+      <label><input type="checkbox" id="oId" checked><span>ID and account numbers<small>Aadhaar, PAN, SSN, passport, card, IFSC, any 8+ digit number</small></span></label>
+      <label><input type="checkbox" id="oLabel" checked><span>Labelled details<small>Whatever follows Name, Father's name, DOB, Address, Roll no, Reg no…</small></span></label>
+      <label><input type="checkbox" id="oTitle" checked><span>Names after a title<small>Mr, Mrs, Dr, Shri, Smt, Prof…</small></span></label>
+      <label><input type="checkbox" id="oDates"><span>Every date<small>Hides all dates, not only a date of birth</small></span></label>
+      <label><input type="checkbox" id="oGuess"><span>Guess names on their own line<small>Hides any line that looks like "RAHUL KUMAR". May also hide headings.</small></span></label>
+    </div>
+    <label class="block" style="display:block;margin-top:14px">Extra words or phrases to hide (separate with commas)
+      <textarea id="oCustom" placeholder="e.g. Acme School, Pune, 411001"></textarea>
+    </label>
+    <div class="row">
+      <label>Style
+        <select id="oStyle">
+          <option value="blur">Blur</option>
+          <option value="pixelate">Pixelate</option>
+          <option value="black">Black box</option>
+        </select>
+      </label>
+      <label>Strength
+        <input type="range" id="oStrength" min="1" max="5" value="3">
+      </label>
+      <label>Blur on faces
+        <select id="oFace">
+            <option value="whole">Whole face</option>
+            <option value="eyes">Eyes only</option>
+            <option value="eyesnose">Eyes and nose</option>
+            <option value="nosemouth">Nose and mouth</option>
+            <option value="mouth">Mouth only</option>
+        </select>
+      </label>
+      <label>Text language
+        <select id="oLang">
+          <option value="eng">English</option>
+          <option value="eng+hin">English + Hindi</option>
+          <option value="eng+mar">English + Marathi</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <button class="primary" id="goBtn" disabled>Find and hide private details</button>
+      <button class="secondary hidden" id="resetBtn">Start over</button>
+    </div>
+    <div class="status" id="status" role="status"></div>
+    <progress id="bar" class="hidden" max="1" value="0"></progress>
+  </section>
+
+  <section class="panel hidden" id="resultPanel">
+    <h2>3. Check and download</h2>
+    <div class="notice">Automatic detection is good but not perfect. Look at every page before you share the file. Click a box to select it, then move it, resize it, turn it off or delete it. Drag on empty space to hide anything that was missed.</div>
+    <div class="results" style="margin-top:16px">
+      <div>
+        <div class="pages" id="pageTabs"></div>
+        <div class="stage" id="stage">
+          <canvas id="view"></canvas>
+          <div class="overlay" id="overlay"></div>
+        </div>
+        <div class="legend"><span><i></i>Hidden</span><span><i class="f"></i>Hidden face</span><span><i class="o"></i>Left visible</span></div>
+      </div>
+      <aside class="side">
+        <h3>This page</h3>
+        <p class="count" id="pageCount" style="margin:0"></p>
+        <div class="row">
+          <button class="secondary" id="allOn">Hide all</button>
+          <button class="secondary" id="allOff">Show all</button>
+        </div>
+        <h3>Selected area</h3>
+        <p class="hint" style="margin:0 0 8px">Click a box to select it. Drag it to move it, drag the small squares to resize it, or drag on empty space to draw a new one.</p>
+        <div class="row" style="margin-top:0">
+          <button class="secondary" id="selToggle" disabled>Turn off (show original)</button>
+          <button class="secondary" id="selDelete" disabled>Delete</button>
+        </div>
+        <label class="block" style="margin-top:8px">Shape
+          <select id="selShape" disabled>
+            <option value="rect">Rectangle</option>
+            <option value="oval">Oval</option>
+          </select>
+        </label>
+        <h3>Look</h3>
+        <label class="block">Style
+          <select id="vStyle">
+            <option value="blur">Blur</option>
+            <option value="pixelate">Pixelate</option>
+            <option value="black">Black box</option>
+          </select>
+        </label>
+        <label class="block" style="margin-top:8px">Blur on faces
+          <select id="vFace">
+            <option value="whole">Whole face</option>
+            <option value="eyes">Eyes only</option>
+            <option value="eyesnose">Eyes and nose</option>
+            <option value="nosemouth">Nose and mouth</option>
+            <option value="mouth">Mouth only</option>
+          </select>
+        </label>
+        <label class="block" style="margin-top:8px">Strength
+          <input type="range" id="vStrength" min="1" max="5" value="3" style="width:100%">
+        </label>
+        <h3>Download</h3>
+        <div class="downloads" id="downloads"></div>
+        <p class="hint" style="margin-top:12px">PDFs are saved with each page as a picture, so the hidden text cannot be copied or recovered from the file.</p>
+      </aside>
+    </div>
+  </section>
+
+  <footer>Detection uses text recognition and face detection in your browser. Nothing is sent to a server; the code libraries and the face model are downloaded once from public CDNs, so an internet connection is needed to start.</footer>
+</div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const FACE_JS = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/dist/face-api.js";
+const FACE_MODEL = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model/";
+
+const state = { queue: [], files: [], pages: [], cur: 0, sel: -1, worker: null, workerLang: null, faceReady: false, prog: { i: 0, n: 1 } };
+
+/* ---------- small helpers ---------- */
+function mk(w, h) { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; }
+function setStatus(t) { $("#status").textContent = t; }
+function setBar(v) { const b = $("#bar"); if (v == null) { b.classList.add("hidden"); return; } b.classList.remove("hidden"); b.value = Math.min(1, Math.max(0, v)); }
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("Could not load " + src)); document.head.appendChild(s);
+  });
+}
+function loadImg(file) {
+  return new Promise((res, rej) => {
+    const u = URL.createObjectURL(file), i = new Image();
+    i.onload = () => { i._u = u; res(i); };
+    i.onerror = () => { URL.revokeObjectURL(u); rej(new Error("Cannot read image " + file.name)); };
+    i.src = u;
+  });
+}
+
+/* ---------- file picking ---------- */
+const drop = $("#drop"), input = $("#fileInput");
+drop.addEventListener("click", () => input.click());
+drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => addFiles(e.dataTransfer.files));
+input.addEventListener("change", () => { addFiles(input.files); input.value = ""; });
+window.addEventListener("paste", e => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) addFiles(fs); });
+
+function addFiles(list) {
+  [...list].forEach(f => {
+    const ok = f.type === "application/pdf" || /\.pdf$/i.test(f.name) || f.type.startsWith("image/");
+    if (ok) state.queue.push(f);
+  });
+  renderQueue();
+}
+function renderQueue() {
+  const ul = $("#fileList"); ul.innerHTML = "";
+  state.queue.forEach((f, i) => {
+    const li = document.createElement("li");
+    li.append(document.createTextNode(f.name));
+    const b = document.createElement("button"); b.type = "button"; b.textContent = "×"; b.setAttribute("aria-label", "Remove " + f.name);
+    b.onclick = () => { state.queue.splice(i, 1); renderQueue(); };
+    li.append(b); ul.append(li);
+  });
+  $("#goBtn").disabled = state.queue.length === 0;
+}
+
+/* ---------- loading pages ---------- */
+function addPage(fi, canvas, ptW, ptH, label) {
+  state.pages.push({ fi, canvas, ptW, ptH, label, boxes: [] });
+}
+async function loadFile(file, fi) {
+  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+  state.files[fi] = { name: file.name, mime: file.type, isPdf };
+  if (isPdf) {
+    const buf = await file.arrayBuffer();
+    let pdf;
+    try { pdf = await pdfjsLib.getDocument({ data: buf }).promise; }
+    catch (e) { throw new Error(file.name + " could not be opened (it may be password protected)."); }
+    for (let i = 1; i <= pdf.numPages; i++) {
+      setStatus(`Reading ${file.name} – page ${i} of ${pdf.numPages}`);
+      const pg = await pdf.getPage(i), v1 = pg.getViewport({ scale: 1 });
+      const sc = Math.min(3, Math.max(1.5, 1800 / v1.width)), vp = pg.getViewport({ scale: sc });
+      const c = mk(vp.width, vp.height);
+      await pg.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+      addPage(fi, c, v1.width, v1.height, pdf.numPages > 1 ? `${file.name} p.${i}` : file.name);
+    }
+  } else {
+    const img = await loadImg(file);
+    let w = img.naturalWidth, h = img.naturalHeight; const m = Math.max(w, h), k = m > 4000 ? 4000 / m : 1;
+    const c = mk(w * k, h * k), x = c.getContext("2d");
+    x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(img._u);
+    addPage(fi, c, 0, 0, file.name);
+  }
+}
+
+/* ---------- text detection ---------- */
+async function getWorker(lang) {
+  if (state.worker && state.workerLang === lang) return state.worker;
+  if (state.worker) { await state.worker.terminate(); state.worker = null; }
+  setStatus("Loading text recognition (first time only, about 10–20 MB)…");
+  state.worker = await Tesseract.createWorker(lang, 1, {
+    logger: m => { if (m.status === "recognizing text") setBar((state.prog.i + m.progress) / state.prog.n); }
+  });
+  state.workerLang = lang;
+  return state.worker;
+}
+function getLines(d) {
+  if (d.lines && d.lines.length) return d.lines;
+  const out = [];
+  (d.blocks || []).forEach(b => (b.paragraphs || []).forEach(p => (p.lines || []).forEach(l => out.push(l))));
+  return out;
+}
+
+const RX = {
+  email: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+  handle: /(?:^|\s)(@[A-Za-z0-9_.]{3,})/g,
+  phoneA: /(?:\+\d{1,3}[\s-]?)?\b\d{5}[\s-]?\d{5}\b/g,
+  phoneB: /\+?\(?\d{2,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}\b/g,
+  aadhaar: /\b\d{4}\s?\d{4}\s?\d{4}\b/g,
+  pan: /\b[A-Z]{5}\d{4}[A-Z]\b/g,
+  ssn: /\b\d{3}-\d{2}-\d{4}\b/g,
+  card: /\b(?:\d[ -]?){13,19}\b/g,
+  passport: /\b[A-Z]\d{7}\b/g,
+  ifsc: /\b[A-Z]{4}0[A-Z0-9]{6}\b/g,
+  longnum: /\b\d{8,}\b/g,
+  date1: /\b\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}\b/g,
+  date2: /\b\d{1,2}\s?(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?,?\s?\d{2,4}\b/gi,
+  title: /\b(?:Mr|Mrs|Ms|Miss|Dr|Shri|Smt|Sri|Kumari|Prof)\.?\s+[A-Z][A-Za-z'.-]+(?:\s+[A-Z][A-Za-z'.-]+){0,2}/g,
+  label: /\b(name|father'?s?\s*name|mother'?s?\s*name|husband'?s?\s*name|candidate'?s?\s*name|student'?s?\s*name|applicant|holder|dob|d\.o\.b|date\s*of\s*birth|address|addr|roll\s*(?:no|number)|reg(?:istration)?\.?\s*(?:no|number)|enrol+ment\s*(?:no|number)|id\s*(?:no|number)|account\s*(?:no|number)|a\/c\s*(?:no|number)|passport\s*(?:no|number)|licen[cs]e\s*(?:no|number)|aadhaar|mobile|phone|contact|e-?mail)\b\.?\s*[:\-–]\s*(.+)$/i,
+  guess1: /^(?:[A-Z][A-Za-z.'-]+\s){1,3}[A-Z][A-Za-z.'-]+$/,
+  guess2: /^(?:[A-Z.'-]{2,}\s){1,3}[A-Z.'-]{2,}$/
+};
+function digitCount(s) { return (s.match(/\d/g) || []).length; }
+function collect(re, text, type, filter, out) {
+  re.lastIndex = 0; let m;
+  while ((m = re.exec(text))) {
+    const g = m[1] && re === RX.handle ? m[1] : m[0];
+    const s = m[1] && re === RX.handle ? m.index + m[0].indexOf(m[1]) : m.index;
+    if (!filter || filter(g)) out.push({ s, e: s + g.length, type });
+    if (m[0].length === 0) re.lastIndex++;
+  }
+}
+function mergeSpans(sp) {
+  sp.sort((a, b) => a.s - b.s); const out = [];
+  sp.forEach(x => { const l = out[out.length - 1]; if (l && x.s <= l.e) { l.e = Math.max(l.e, x.e); } else out.push({ ...x }); });
+  return out;
+}
+function spanToBox(words, s, e, type) {
+  const ws = words.filter(w => w.e > s && w.s < e);
+  if (!ws.length) return null;
+  const x0 = Math.min(...ws.map(w => w.x0)), y0 = Math.min(...ws.map(w => w.y0));
+  const x1 = Math.max(...ws.map(w => w.x1)), y1 = Math.max(...ws.map(w => w.y1));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, type, on: true };
+}
+function lineBox(words, type) {
+  if (!words.length) return null;
+  return spanToBox(words, 0, 1e9, type);
+}
+
+async function detectText(page, o) {
+  const worker = await getWorker(o.lang);
+  const s = Math.min(3, Math.max(1, 1800 / page.canvas.width));
+  let src = page.canvas;
+  if (s > 1.05) { src = mk(page.canvas.width * s, page.canvas.height * s); const x = src.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(page.canvas, 0, 0, src.width, src.height); }
+  const { data } = await worker.recognize(src);
+  const lines = getLines(data).map(l => {
+    const words = (l.words || []).filter(w => w.text && w.text.trim()).map(w => ({ t: w.text.trim(), x0: w.bbox.x0 / s, y0: w.bbox.y0 / s, x1: w.bbox.x1 / s, y1: w.bbox.y1 / s }));
+    let pos = 0; words.forEach(w => { w.s = pos; w.e = pos + w.t.length; pos = w.e + 1; });
+    return { words, text: words.map(w => w.t).join(" ") };
+  }).filter(l => l.words.length);
+
+  const boxes = [];
+  const custom = o.custom;
+  let carry = 0;
+  lines.forEach(L => {
+    const t = L.text, spans = [];
+    if (carry > 0) { carry--; if (!RX.label.test(t)) { const b = lineBox(L.words, "address"); if (b) boxes.push(b); return; } carry = 0; }
+    if (o.email) { collect(RX.email, t, "email", null, spans); collect(RX.handle, t, "email", null, spans); }
+    if (o.phone) {
+      collect(RX.phoneA, t, "phone", null, spans);
+      collect(RX.phoneB, t, "phone", g => { const d = digitCount(g); return d >= 9 && d <= 13; }, spans);
+    }
+    if (o.id) {
+      collect(RX.aadhaar, t, "id", null, spans); collect(RX.pan, t, "id", null, spans); collect(RX.ssn, t, "id", null, spans);
+      collect(RX.card, t, "id", g => { const d = digitCount(g); return d >= 13 && d <= 19; }, spans);
+      collect(RX.passport, t, "id", null, spans); collect(RX.ifsc, t, "id", null, spans); collect(RX.longnum, t, "id", null, spans);
+    }
+    if (o.dates) { collect(RX.date1, t, "date", null, spans); collect(RX.date2, t, "date", null, spans); }
+    if (o.title) collect(RX.title, t, "name", null, spans);
+    if (o.label) {
+      const m = RX.label.exec(t);
+      if (m && m[2] && m[2].trim().length >= 2) {
+        const lab = m[1].toLowerCase();
+        const type = /addr/.test(lab) ? "address" : /name|applicant|holder|candidate/.test(lab) ? "name" : /dob|birth|d\.o\.b/.test(lab) ? "date" : "id";
+        spans.push({ s: t.length - m[2].length, e: t.length, type });
+        if (type === "address") carry = 2;
+      }
+    }
+    if (o.guess && digitCount(t) === 0 && t.split(" ").length >= 2 && t.split(" ").length <= 4 && (RX.guess1.test(t) || RX.guess2.test(t))) spans.push({ s: 0, e: t.length, type: "name" });
+    if (custom.length) {
+      const low = t.toLowerCase();
+      custom.forEach(c => { let i = low.indexOf(c); while (i !== -1) { spans.push({ s: i, e: i + c.length, type: "custom" }); i = low.indexOf(c, i + c.length); } });
+    }
+    mergeSpans(spans).forEach(sp => { const b = spanToBox(L.words, sp.s, sp.e, sp.type); if (b) boxes.push(b); });
+  });
+  return boxes;
+}
+
+/* ---------- face detection ---------- */
+async function ensureFaces() {
+  if (state.faceReady) return true;
+  try {
+    setStatus("Loading face detection (first time only)…");
+    if (!window.faceapi) await loadScript(FACE_JS);
+    await faceapi.nets.ssdMobilenetv1.loadFromUri(FACE_MODEL);
+    state.faceReady = true; return true;
+  } catch (e) {
+    console.warn(e); setStatus("Face detection could not be loaded, so faces were skipped. Text detection still works."); return false;
+  }
+}
+function iou(a, b) {
+  const x0 = Math.max(a.x, b.x), y0 = Math.max(a.y, b.y), x1 = Math.min(a.x + a.w, b.x + b.w), y1 = Math.min(a.y + a.h, b.y + b.h);
+  const i = Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+  return i / (a.w * a.h + b.w * b.h - i || 1);
+}
+async function detectFaces(page) {
+  const opt = new faceapi.SsdMobilenetv1Options({ minConfidence: 0.4 });
+  const W = page.canvas.width, H = page.canvas.height, found = [];
+  const run = async (cv, ox, oy) => {
+    const r = await faceapi.detectAllFaces(cv, opt);
+    r.forEach(d => { const b = d.box; if (b.width > 14 && b.height > 14) found.push({ x: b.x + ox, y: b.y + oy, w: b.width, h: b.height }); });
+  };
+  await run(page.canvas, 0, 0);
+  const tw = Math.round(W * 0.6), th = Math.round(H * 0.6);
+  for (const [fx, fy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    const ox = Math.round((W - tw) * fx), oy = Math.round((H - th) * fy), t = mk(tw, th);
+    t.getContext("2d").drawImage(page.canvas, ox, oy, tw, th, 0, 0, tw, th);
+    await run(t, ox, oy);
+  }
+  const keep = [];
+  found.sort((a, b) => b.w * b.h - a.w * a.h).forEach(f => { if (!keep.some(k => iou(k, f) > 0.35)) keep.push(f); });
+  const part = $("#oFace").value;
+  return keep.map(f => ({ ...facePart(f, part, W, H), base: { x: f.x, y: f.y, w: f.w, h: f.h }, type: "face", on: true }));
+}
+/* part of the detected face to hide, as fractions of the face box: [left, top, width, height] */
+const FACE_PARTS = { whole: [-0.04, -0.04, 1.08, 1.08], eyes: [0.04, 0.2, 0.92, 0.26], eyesnose: [0.06, 0.2, 0.88, 0.48], nosemouth: [0.12, 0.45, 0.76, 0.5], mouth: [0.2, 0.64, 0.6, 0.28] };
+function facePart(f, part, W, H) {
+  const p = FACE_PARTS[part] || FACE_PARTS.whole;
+  const x = Math.max(0, f.x + f.w * p[0]), y = Math.max(0, f.y + f.h * p[1]);
+  return { x, y, w: Math.min(W - x, f.w * p[2]), h: Math.min(H - y, f.h * p[3]) };
+}
+function reshapeFaces() {
+  const part = $("#vFace").value;
+  state.pages.forEach(p => p.boxes.forEach(b => { if (b.type === "face" && b.base) Object.assign(b, facePart(b.base, part, p.canvas.width, p.canvas.height)); }));
+  renderPage();
+}
+
+/* ---------- redaction drawing ---------- */
+/* real blur: repeated box blur (looks like a gaussian blur, works in every browser) */
+function boxPass(d, w, h, r, horiz) {
+  const len = horiz ? w : h, lines = horiz ? h : w, stride = horiz ? 4 : w * 4, lstride = horiz ? w * 4 : 4;
+  const win = 2 * r + 1, buf = new Uint8ClampedArray(len * 4);
+  for (let l = 0; l < lines; l++) {
+    const base = l * lstride; let s0 = 0, s1 = 0, s2 = 0;
+    for (let k = -r; k <= r; k++) { const j = Math.min(len - 1, Math.max(0, k)) * stride + base; s0 += d[j]; s1 += d[j + 1]; s2 += d[j + 2]; }
+    for (let i = 0; i < len; i++) {
+      buf[i * 4] = s0 / win; buf[i * 4 + 1] = s1 / win; buf[i * 4 + 2] = s2 / win; buf[i * 4 + 3] = 255;
+      const a = Math.min(len - 1, i + r + 1) * stride + base, b = Math.max(0, i - r) * stride + base;
+      s0 += d[a] - d[b]; s1 += d[a + 1] - d[b + 1]; s2 += d[a + 2] - d[b + 2];
+    }
+    for (let i = 0; i < len; i++) { const j = i * stride + base; d[j] = buf[i * 4]; d[j + 1] = buf[i * 4 + 1]; d[j + 2] = buf[i * 4 + 2]; d[j + 3] = 255; }
+  }
+}
+function blurRegion(src, x, y, w, h, r) {
+  const ex = Math.max(0, x - r), ey = Math.max(0, y - r), ex2 = Math.min(src.width, x + w + r), ey2 = Math.min(src.height, y + h + r);
+  const cw = ex2 - ex, ch = ey2 - ey;
+  const img = src.getContext("2d").getImageData(ex, ey, cw, ch);
+  for (let i = 0; i < 3; i++) { boxPass(img.data, cw, ch, r, true); boxPass(img.data, cw, ch, r, false); }
+  const t = mk(cw, ch); t.getContext("2d").putImageData(img, 0, 0);
+  return { c: t, ox: x - ex, oy: y - ey };
+}
+
+function redact(page, style, strength) {
+  const c = mk(page.canvas.width, page.canvas.height), x = c.getContext("2d");
+  x.drawImage(page.canvas, 0, 0);
+  page.boxes.forEach(b => {
+    if (!b.on) return;
+    const pad = (b.type === "face" || b.type === "manual") ? 0 : Math.max(2, b.h * 0.15);
+    const bx = Math.max(0, Math.floor(b.x - pad)), by = Math.max(0, Math.floor(b.y - pad));
+    const bw = Math.min(c.width - bx, Math.ceil(b.w + pad * 2)), bh = Math.min(c.height - by, Math.ceil(b.h + pad * 2));
+    if (bw < 1 || bh < 1) return;
+    x.save();
+    if (b.shape === "oval") { x.beginPath(); x.ellipse(bx + bw / 2, by + bh / 2, bw / 2, bh / 2, 0, 0, Math.PI * 2); x.clip(); }
+    if (style === "black") { x.fillStyle = "#000"; x.fillRect(bx, by, bw, bh); }
+    else if (style === "pixelate") {
+      const block = Math.max(3, bh * strength / 6);
+      const cur = mk(bw / block, bh / block);
+      cur.getContext("2d").drawImage(page.canvas, bx, by, bw, bh, 0, 0, cur.width, cur.height);
+      x.imageSmoothingEnabled = false; x.drawImage(cur, 0, 0, cur.width, cur.height, bx, by, bw, bh);
+    } else {
+      const r = Math.max(2, Math.round(bh * strength / 16));
+      const res = blurRegion(page.canvas, bx, by, bw, bh, r);
+      x.drawImage(res.c, res.ox, res.oy, bw, bh, bx, by, bw, bh);
+    }
+    x.restore();
+  });
+  return c;
+}
+
+/* ---------- main run ---------- */
+function readOpts() {
+  return {
+    faces: $("#oFaces").checked, email: $("#oEmail").checked, phone: $("#oPhone").checked, id: $("#oId").checked,
+    label: $("#oLabel").checked, title: $("#oTitle").checked, dates: $("#oDates").checked, guess: $("#oGuess").checked,
+    custom: $("#oCustom").value.split(/[,\n]/).map(s => s.trim().toLowerCase()).filter(Boolean),
+    lang: $("#oLang").value
+  };
+}
+$("#goBtn").addEventListener("click", async () => {
+  const o = readOpts();
+  $("#goBtn").disabled = true; $("#resultPanel").classList.add("hidden");
+  state.files = []; state.pages = []; state.cur = 0; state.sel = -1;
+  try {
+    for (let i = 0; i < state.queue.length; i++) await loadFile(state.queue[i], i);
+    const needText = o.email || o.phone || o.id || o.label || o.title || o.dates || o.guess || o.custom.length;
+    let faceOk = false;
+    if (o.faces) faceOk = await ensureFaces();
+    state.prog.n = state.pages.length;
+    for (let i = 0; i < state.pages.length; i++) {
+      const p = state.pages[i]; state.prog.i = i; setBar(i / state.pages.length);
+      setStatus(`Looking for private details – page ${i + 1} of ${state.pages.length}`);
+      let boxes = [];
+      if (needText) boxes = boxes.concat(await detectText(p, o));
+      if (faceOk) boxes = boxes.concat(await detectFaces(p));
+      p.boxes = boxes;
+    }
+    setBar(null);
+    const total = state.pages.reduce((a, p) => a + p.boxes.length, 0);
+    setStatus(total ? `Found ${total} item${total === 1 ? "" : "s"} to hide. Check the pages below.` : "Nothing was found automatically. You can still drag on the page to hide areas yourself.");
+    $("#vStyle").value = $("#oStyle").value; $("#vFace").value = $("#oFace").value; $("#vStrength").value = $("#oStrength").value;
+    showResults();
+  } catch (e) {
+    console.error(e); setBar(null); setStatus("Something went wrong: " + e.message);
+  }
+  $("#goBtn").disabled = false; $("#resetBtn").classList.remove("hidden");
+});
+$("#resetBtn").addEventListener("click", () => location.reload());
+
+/* ---------- results UI ---------- */
+function style() { return $("#vStyle").value; }
+function strength() { return +$("#vStrength").value; }
+
+function showResults() {
+  $("#resultPanel").classList.remove("hidden");
+  const tabs = $("#pageTabs"); tabs.innerHTML = "";
+  state.pages.forEach((p, i) => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = p.label;
+    b.onclick = () => { state.cur = i; state.sel = -1; renderPage(); };
+    tabs.append(b);
+  });
+  tabs.classList.toggle("hidden", state.pages.length < 2);
+  const dl = $("#downloads"); dl.innerHTML = "";
+  state.files.forEach((f, fi) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "primary";
+    b.textContent = "Download " + f.name;
+    b.onclick = async () => { b.disabled = true; try { await exportFile(fi); } finally { b.disabled = false; } };
+    dl.append(b);
+  });
+  if (state.files.length > 1) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "secondary"; b.textContent = "Download all files";
+    b.onclick = async () => { for (let i = 0; i < state.files.length; i++) { await exportFile(i); await new Promise(r => setTimeout(r, 500)); } };
+    dl.append(b);
+  }
+  renderPage();
+  $("#resultPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function renderPage() {
+  const p = state.pages[state.cur];
+  [...$("#pageTabs").children].forEach((b, i) => b.setAttribute("aria-current", i === state.cur));
+  const out = redact(p, style(), strength());
+  const v = $("#view"); v.width = out.width; v.height = out.height; v.getContext("2d").drawImage(out, 0, 0);
+  drawOverlay();
+}
+function placeEl(d, b, W, H) {
+  d.style.left = (b.x / W * 100) + "%"; d.style.top = (b.y / H * 100) + "%";
+  d.style.width = (b.w / W * 100) + "%"; d.style.height = (b.h / H * 100) + "%";
+}
+function drawOverlay() {
+  const p = state.pages[state.cur], v = $("#view"), W = v.width, H = v.height, ov = $("#overlay");
+  if (state.sel >= p.boxes.length) state.sel = -1;
+  ov.innerHTML = "";
+  p.boxes.forEach((b, i) => {
+    const d = document.createElement("div");
+    d.className = "box" + (b.type === "face" ? " face" : "") + (b.on ? "" : " off") + (b.shape === "oval" ? " oval" : "") + (i === state.sel ? " sel" : "");
+    d.dataset.i = i; placeEl(d, b, W, H);
+    if (i === state.sel) ["nw", "n", "ne", "e", "se", "s", "sw", "w"].forEach(h => { const hd = document.createElement("div"); hd.className = "handle " + h; hd.dataset.h = h; d.append(hd); });
+    ov.append(d);
+  });
+  const on = p.boxes.filter(b => b.on).length;
+  $("#pageCount").textContent = `${on} hidden, ${p.boxes.length - on} left visible`;
+  const sb = p.boxes[state.sel];
+  $("#selToggle").disabled = $("#selDelete").disabled = $("#selShape").disabled = !sb;
+  $("#selToggle").textContent = sb && !sb.on ? "Turn on (hide it)" : "Turn off (show original)";
+  $("#selShape").value = (sb && sb.shape) || "rect";
+}
+$("#selToggle").onclick = () => { const b = state.pages[state.cur].boxes[state.sel]; if (b) { b.on = !b.on; renderPage(); } };
+$("#selDelete").onclick = () => { const p = state.pages[state.cur]; if (p.boxes[state.sel]) { p.boxes.splice(state.sel, 1); state.sel = -1; renderPage(); } };
+$("#selShape").onchange = e => { const b = state.pages[state.cur].boxes[state.sel]; if (b) { b.shape = e.target.value; renderPage(); } };
+document.addEventListener("keydown", e => {
+  if ((e.key === "Delete" || e.key === "Backspace") && state.sel >= 0 && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $("#selDelete").click(); }
+});
+["#vStyle", "#vStrength"].forEach(s => $(s).addEventListener("input", renderPage));
+$("#vFace").addEventListener("change", reshapeFaces);
+$("#allOn").onclick = () => { state.pages[state.cur].boxes.forEach(b => b.on = true); renderPage(); };
+$("#allOff").onclick = () => { state.pages[state.cur].boxes.forEach(b => b.on = false); renderPage(); };
+
+/* draw a new box, move a box, or resize a box */
+(function () {
+  const ov = $("#overlay"); let mode = null, start = null, tmp = null, orig = null, bi = -1, el = null, hdl = "", moved = false;
+  const pt = e => { const r = ov.getBoundingClientRect(), v = $("#view"); return { x: (e.clientX - r.left) * v.width / r.width, y: (e.clientY - r.top) * v.height / r.height, px: e.clientX - r.left, py: e.clientY - r.top }; };
+  ov.addEventListener("pointerdown", e => {
+    const p = state.pages[state.cur], q = pt(e), hEl = e.target.closest(".handle"), bEl = e.target.closest(".box");
+    ov.setPointerCapture(e.pointerId); start = q; moved = false;
+    if (bEl) {
+      bi = +bEl.dataset.i; hdl = hEl ? hEl.dataset.h : "";
+      if (state.sel !== bi) { state.sel = bi; drawOverlay(); }
+      el = ov.querySelector(`.box[data-i="${bi}"]`); orig = { ...p.boxes[bi] };
+      mode = hdl ? "resize" : "move";
+    } else {
+      mode = "draw"; tmp = document.createElement("div"); tmp.className = "drawing"; ov.append(tmp);
+    }
+  });
+  ov.addEventListener("pointermove", e => {
+    if (!mode) return;
+    const q = pt(e), v = $("#view"), W = v.width, H = v.height, M = 10;
+    if (Math.abs(q.x - start.x) + Math.abs(q.y - start.y) > 3) moved = true;
+    if (mode === "draw") {
+      tmp.style.left = Math.min(q.px, start.px) + "px"; tmp.style.top = Math.min(q.py, start.py) + "px";
+      tmp.style.width = Math.abs(q.px - start.px) + "px"; tmp.style.height = Math.abs(q.py - start.py) + "px"; return;
+    }
+    const b = state.pages[state.cur].boxes[bi], dx = q.x - start.x, dy = q.y - start.y;
+    if (mode === "move") {
+      b.x = Math.min(W - b.w, Math.max(0, orig.x + dx)); b.y = Math.min(H - b.h, Math.max(0, orig.y + dy));
+    } else {
+      let x0 = orig.x, y0 = orig.y, x1 = orig.x + orig.w, y1 = orig.y + orig.h;
+      if (hdl.includes("w")) x0 = Math.min(x1 - M, Math.max(0, orig.x + dx));
+      if (hdl.includes("e")) x1 = Math.max(x0 + M, Math.min(W, orig.x + orig.w + dx));
+      if (hdl.includes("n")) y0 = Math.min(y1 - M, Math.max(0, orig.y + dy));
+      if (hdl.includes("s")) y1 = Math.max(y0 + M, Math.min(H, orig.y + orig.h + dy));
+      b.x = x0; b.y = y0; b.w = x1 - x0; b.h = y1 - y0;
+    }
+    if (el) placeEl(el, b, W, H);
+  });
+  const end = e => {
+    if (!mode) return;
+    const p = state.pages[state.cur], v = $("#view");
+    if (mode === "draw") {
+      const q = pt(e), w = Math.abs(q.x - start.x), h = Math.abs(q.y - start.y);
+      if (tmp) tmp.remove();
+      if (w > 8 && h > 8) { p.boxes.push({ x: Math.min(q.x, start.x), y: Math.min(q.y, start.y), w, h, type: "manual", on: true }); state.sel = p.boxes.length - 1; renderPage(); }
+      else { state.sel = -1; drawOverlay(); }
+    } else if (moved) { p.boxes[bi].base = null; renderPage(); }
+    mode = null; start = null; tmp = null; el = null;
+  };
+  ov.addEventListener("pointerup", end);
+  ov.addEventListener("pointercancel", () => { if (tmp) tmp.remove(); mode = null; start = null; tmp = null; el = null; drawOverlay(); });
+})();
+
+/* ---------- export ---------- */
+function downloadBlob(blob, name) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+async function exportFile(fi) {
+  const f = state.files[fi], pages = state.pages.filter(p => p.fi === fi);
+  const base = f.name.replace(/\.[^.]+$/, "");
+  if (f.isPdf) {
+    const { jsPDF } = window.jspdf; let doc;
+    pages.forEach((p, i) => {
+      const c = redact(p, style(), strength()), o = p.ptW > p.ptH ? "l" : "p";
+      if (i === 0) doc = new jsPDF({ orientation: o, unit: "pt", format: [p.ptW, p.ptH] }); else doc.addPage([p.ptW, p.ptH], o);
+      doc.addImage(c.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, p.ptW, p.ptH, undefined, "FAST");
+    });
+    downloadBlob(doc.output("blob"), `redacted-${base}.pdf`);
+  } else {
+    const c = redact(pages[0], style(), strength());
+    const mime = /jpe?g/i.test(f.mime) ? "image/jpeg" : /webp/i.test(f.mime) ? "image/webp" : "image/png";
+    const ext = mime === "image/jpeg" ? "jpg" : mime === "image/webp" ? "webp" : "png";
+    const blob = await new Promise(r => c.toBlob(r, mime, 0.95));
+    downloadBlob(blob, `redacted-${base}.${ext}`);
+  }
+}
+
+/* ---------- sanity check for libraries ---------- */
+window.addEventListener("load", () => {
+  if (!window.pdfjsLib || !window.jspdf || !window.Tesseract) {
+    setStatus("Some required code libraries did not load. Check your internet connection and reload the page.");
+    $("#goBtn").disabled = true;
+  } else {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  }
+});
+</script>
+</body>
+</html>
